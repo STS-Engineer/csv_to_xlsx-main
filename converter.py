@@ -11,6 +11,7 @@ import logging
 import csv
 import io
 from c00250 import OUTPUT_COLUMNS, is_portal_csv, transform_portal_rows, encode_portal_csv
+import c00303
 logging.basicConfig(level=logging.INFO)
 app = Flask(__name__)
 
@@ -311,6 +312,23 @@ def process_csv(file, customer_code, customer_name):
     # Read the portal schema separately so identifiers keep leading zeroes and
     # malformed business rows are never silently skipped. Legacy paths below
     # retain their original parsing and output behavior.
+    if customer_code == "C00303":
+        text = file.read().decode(encoding or "utf-8-sig").lstrip("\ufeff")
+        file.seek(0)
+        reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=";", strict=True)
+        if c00303.is_portal_csv(reader.fieldnames or [], customer_code):
+            rows = []
+            for number, row in enumerate(reader, start=2):
+                if None in row or any(value is None for value in row.values()):
+                    raise ValueError(f"C00303 row {number}: inconsistent column count")
+                rows.append(row)
+            transformed_rows = c00303.transform_portal_rows(rows, customer_name)
+            output_filename = secure_filename(f"{customer_code}.csv")
+            output_path = os.path.join(OUTPUT_DIR, output_filename)
+            with open(output_path, "wb") as output_file:
+                output_file.write(c00303.encode_portal_csv(transformed_rows))
+            return pd.DataFrame(transformed_rows, columns=c00303.OUTPUT_COLUMNS), output_filename
+
     if customer_code == "C00250":
         text = file.read().decode(encoding or "utf-8-sig").lstrip("\ufeff")
         file.seek(0)
@@ -483,3 +501,4 @@ def download(filename):
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
+
