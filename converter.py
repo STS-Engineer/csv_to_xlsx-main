@@ -10,6 +10,9 @@ import re
 import logging
 import csv
 import io
+from base64 import b64encode
+
+import c00125
 from c00250 import OUTPUT_COLUMNS, is_portal_csv, transform_portal_rows, encode_portal_csv
 import c00303
 logging.basicConfig(level=logging.INFO)
@@ -464,8 +467,22 @@ def convert():
     if not file.filename:
         return "No file selected", 400
 
+    inline_csv = None
     try:
-        if file.filename.lower().endswith('.pdf'):
+        portal = None
+        if customer_code == "C00125" and file.filename.lower().endswith(".csv"):
+            try:
+                portal = c00125.portal_rows(file.read())
+            except (ValueError, csv.Error) as error:
+                return str(error), 400
+            finally:
+                file.seek(0)
+
+        if portal is not None:
+            transformed_data = pd.DataFrame(portal, columns=c00125.OUTPUT_COLUMNS)
+            output_filename = "C00125.csv"
+            inline_csv = b64encode(c00125.encode_portal_csv(portal)).decode("ascii")
+        elif file.filename.lower().endswith('.pdf'):
             transformed_data, output_filename = process_pdf(file, customer_code, customer_name, material_ref_map, OUTPUT_DIR)
         elif file.filename.lower().endswith('.csv'):
             transformed_data, output_filename = process_csv(file, customer_code, customer_name)
@@ -474,7 +491,7 @@ def convert():
 
         transformed_table_html = transformed_data.head(20).to_html(classes='table', index=False, escape=True)
 
-        return render_template_string(
+        page = render_template_string(
             UPLOAD_FORM_HTML,
             summary_table=transformed_table_html,
             show_download=True,
@@ -482,8 +499,10 @@ def convert():
             source_filename=file.filename,
             customer_name=customer_name,
             customer_code=customer_code,
-            row_count=len(transformed_data)
+            row_count=len(transformed_data),
+            inline_csv=inline_csv,
         )
+        return (page, 200, {"Cache-Control": "no-store"}) if inline_csv is not None else page
     except Exception as e:
         return f"Error processing the file: {e}", 500
 

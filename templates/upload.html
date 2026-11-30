@@ -66,7 +66,7 @@
     </div>
     {% if show_download %}
     <section class="results-card" aria-labelledby="result-title">
-      <div class="results-heading"><div><span class="eyebrow success-label">CONVERSION COMPLETE</span><h2 id="result-title">Your file is ready.</h2>{% if source_filename %}<p class="source-name">Source: {{ source_filename }}</p>{% endif %}</div><a class="button button-primary" href="{{ url_for('download', filename=download_path) }}" download><span aria-hidden="true">↓</span> Download transformed CSV</a></div>
+      <div class="results-heading"><div><span class="eyebrow success-label">CONVERSION COMPLETE</span><h2 id="result-title">Your file is ready.</h2>{% if source_filename %}<p class="source-name">Source: {{ source_filename }}</p>{% endif %}</div><a class="button button-primary" href="{% if inline_csv %}data:text/csv;charset=windows-1252;base64,{{ inline_csv }}{% else %}{{ url_for('download', filename=download_path) }}{% endif %}" {% if inline_csv %}download="{{ download_path }}"{% else %}download{% endif %}><span aria-hidden="true">↓</span> Download transformed CSV</a></div>
       {% if summary_table %}<div class="preview-heading"><h3>Data preview</h3><span>First 20 rows · Scroll to see all columns</span></div><div class="table-scroll" role="region" aria-label="Transformed data preview" tabindex="0">{{ summary_table|safe }}</div>{% endif %}
     </section>
     {% endif %}
