@@ -32,36 +32,46 @@ def is_portal_csv(columns, customer_code):
     return True
 
 
-def transform_portal_rows(rows, customer_name, today=None):
+def transform_portal_rows(rows, customer_name, today=None, *, missing_delivery_rows=None):
     """Preserve nonzero source quantities; sort by material and delivery date.
 
     As in the legacy converter, firm/forecast map to 4 and past ISO weeks
     to 1. Explicit backlog/backorder also maps to 1. Unknown or invalid
     source values fail rather than silently discarding business records.
+    When supplied, missing_delivery_rows collects only rows without a delivery date.
     """
     today = today or date.today()
     current_week = today.isocalendar()[:2]
     transformed = []
     for number, source in enumerate(rows, start=2):
         row = {key: str(source.get(key, "")).strip() for key in SOURCE_COLUMNS}
-        if any(not row[key] for key in SOURCE_COLUMNS):
+        missing = [key for key in SOURCE_COLUMNS if not row[key]]
+        missing_delivery = missing == ["Delivery Date"] and missing_delivery_rows is not None
+        if missing and not missing_delivery:
             raise ValueError(f"C00250 row {number}: missing required value")
-        try:
-            delivery = datetime.strptime(row["Delivery Date"], "%d/%m/%Y").date()
-        except ValueError as error:
-            raise ValueError(f"C00250 row {number}: invalid Delivery Date") from error
+        if not missing_delivery:
+            try:
+                delivery = datetime.strptime(row["Delivery Date"], "%d/%m/%Y").date()
+            except ValueError as error:
+                raise ValueError(f"C00250 row {number}: invalid Delivery Date") from error
         try:
             quantity = Decimal(row["Quantity"].replace(",", "."))
             if not quantity.is_finite() or quantity < 0:
                 raise InvalidOperation
         except InvalidOperation as error:
             raise ValueError(f"C00250 row {number}: invalid Quantity") from error
+        status_name = row["Requirement type"].casefold()
+        if quantity != 0 and status_name not in {"firm", "forecast", "backlog", "backorder"}:
+            raise ValueError(f"C00250 row {number}: unknown Requirement type")
+        if missing_delivery:
+            missing_delivery_rows.append({
+                "row": number, "item": row["Item Number"],
+                "po": row["PO Number"], "quantity": row["Quantity"],
+            })
+            continue
         # The existing converter excludes zero-quantity delivery lines.
         if quantity == 0:
             continue
-        status_name = row["Requirement type"].casefold()
-        if status_name not in {"firm", "forecast", "backlog", "backorder"}:
-            raise ValueError(f"C00250 row {number}: unknown Requirement type")
         status = "1" if (
             status_name in {"backlog", "backorder"}
             or delivery.isocalendar()[:2] < current_week
