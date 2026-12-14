@@ -64,9 +64,42 @@
         <div class="guide-note"><span aria-hidden="true">↳</span><p>Working with C00250?<br><strong>Select VALEO AUTOSYSTEMY SP Z.O.O.</strong></p></div>
       </aside>
     </div>
-    {% if show_download %}
+    {% if show_download or missing_delivery_rows %}
     <section class="results-card" aria-labelledby="result-title">
-      <div class="results-heading"><div><span class="eyebrow success-label">CONVERSION COMPLETE</span><h2 id="result-title">Your file is ready.</h2>{% if source_filename %}<p class="source-name">Source: {{ source_filename }}</p>{% endif %}</div><a class="button button-primary" href="{% if inline_csv %}data:text/csv;charset=windows-1252;base64,{{ inline_csv }}{% else %}{{ url_for('download', filename=download_path) }}{% endif %}" {% if inline_csv %}download="{{ download_path }}"{% else %}download{% endif %}><span aria-hidden="true">↓</span> Download transformed CSV</a></div>
+      <div class="results-heading">
+        <div>
+          {% if missing_delivery_rows %}
+          <span class="eyebrow">INCOMPLETE SOURCE FILE</span>
+          <h2 id="result-title">{{ 'Partial conversion' if show_download else 'No rows available for conversion' }}</h2>
+          {% else %}
+          <span class="eyebrow success-label">CONVERSION COMPLETE</span>
+          <h2 id="result-title">Your file is ready.</h2>
+          {% endif %}
+          {% if source_filename %}<p class="source-name">Source: {{ source_filename }}</p>{% endif %}
+        </div>
+        {% if show_download %}
+        <a class="button button-primary" href="{% if inline_csv %}data:text/csv;charset=windows-1252;base64,{{ inline_csv }}{% else %}{{ url_for('download', filename=download_path) }}{% endif %}" {% if inline_csv %}download="{{ download_path }}"{% else %}download{% endif %}><span aria-hidden="true">↓</span> {{ 'Download partial CSV' if missing_delivery_rows else 'Download transformed CSV' }}</a>
+        {% endif %}
+      </div>
+      {% if missing_delivery_rows %}
+      <div role="alert">
+        <p><strong>{{ missing_delivery_rows|length }} row(s) excluded: missing Delivery Date.</strong> {{ row_count }} row(s) converted. No dates were substituted.</p>
+        {% if show_download %}<p>Do not use this partial file to replace the full schedule in CBM.</p>{% endif %}
+        <details>
+          <summary>Show excluded rows</summary>
+          <div class="table-scroll" role="region" aria-label="Excluded rows" tabindex="0">
+            <table class="table">
+              <thead><tr><th scope="col">Source row</th><th scope="col">Item</th><th scope="col">PO Number</th><th scope="col">Quantity</th></tr></thead>
+              <tbody>
+                {% for row in missing_delivery_rows %}
+                <tr><td>{{ row.row }}</td><td>{{ row.item }}</td><td>{{ row.po }}</td><td>{{ row.quantity }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+      {% endif %}
       {% if summary_table %}<div class="preview-heading"><h3>Data preview</h3><span>First 20 rows · Scroll to see all columns</span></div><div class="table-scroll" role="region" aria-label="Transformed data preview" tabindex="0">{{ summary_table|safe }}</div>{% endif %}
     </section>
     {% endif %}

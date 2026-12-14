@@ -342,13 +342,22 @@ def process_csv(file, customer_code, customer_name):
                 if None in row or any(value is None for value in row.values()):
                     raise ValueError(f"C00250 row {number}: inconsistent column count")
                 rows.append(row)
-            transformed_rows = transform_portal_rows(rows, customer_name)
+            excluded = []
+            transformed_rows = transform_portal_rows(
+                rows, customer_name, missing_delivery_rows=excluded,
+            )
+            transformed = pd.DataFrame(transformed_rows, columns=OUTPUT_COLUMNS)
+            if excluded:
+                # Partial files are returned with the warning, not saved under the
+                # usual shared download name, which could be mistaken for a full file.
+                transformed.attrs["missing_delivery_rows"] = excluded
+                return transformed, "C00250_PARTIAL.csv"
             output_filename = secure_filename(f"{customer_code}.csv")
             output_path = os.path.join(OUTPUT_DIR, output_filename)
             output_bytes = encode_portal_csv(transformed_rows)
             with open(output_path, "wb") as output_file:
                 output_file.write(output_bytes)
-            return pd.DataFrame(transformed_rows, columns=OUTPUT_COLUMNS), output_filename
+            return transformed, output_filename
 
     df = pd.read_csv(file, delimiter=';', encoding=encoding, on_bad_lines='skip')
 
@@ -489,12 +498,23 @@ def convert():
         else:
             return "Invalid file type. Please upload a CSV or PDF file.", 400
 
-        transformed_table_html = transformed_data.head(20).to_html(classes='table', index=False, escape=True)
+        missing_delivery_rows = transformed_data.attrs.get("missing_delivery_rows", [])
+        show_download = not missing_delivery_rows or not transformed_data.empty
+        if missing_delivery_rows and show_download:
+            # Use the same per-response download mechanism as the C00125 portal path.
+            inline_csv = b64encode(encode_portal_csv(
+                transformed_data.to_dict(orient="records"),
+            )).decode("ascii")
+        transformed_table_html = (
+            transformed_data.head(20).to_html(classes='table', index=False, escape=True)
+            if show_download else None
+        )
 
         page = render_template_string(
             UPLOAD_FORM_HTML,
             summary_table=transformed_table_html,
-            show_download=True,
+            show_download=show_download,
+            missing_delivery_rows=missing_delivery_rows,
             download_path=output_filename,
             source_filename=file.filename,
             customer_name=customer_name,
@@ -502,6 +522,8 @@ def convert():
             row_count=len(transformed_data),
             inline_csv=inline_csv,
         )
+        if missing_delivery_rows:
+            return page, (200 if show_download else 422), {"Cache-Control": "no-store"}
         return (page, 200, {"Cache-Control": "no-store"}) if inline_csv is not None else page
     except Exception as e:
         return f"Error processing the file: {e}", 500
